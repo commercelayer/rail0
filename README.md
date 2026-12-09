@@ -529,14 +529,14 @@ The same applies to anything else that reads this view — the gateway lists its
 
 ## Development
 
-### Release branches
+### Release branch
 
-Each contract release has a GitHub milestone and a branch of the same name
-(`v2.0.0`), cut from `main`. A change meant for that release opens its pull
-request **against the release branch** and carries the milestone; the branch
-merges into `main` once, with the version bump and the tag, and `main` is what
-is deployed. A pull request against `main` is for what ships independently of a
-contract version: docs, tooling, CI.
+Changes go into `release/milestone`, the branch of the next release (GitHub
+milestone "Next release"): every pull request targets it and carries the
+milestone. One pull request `release/milestone` -> `main` carries the release:
+it needs an approving review and is merged with a merge commit (never deleting
+`release/milestone`). The version tag `vX.Y.Z` is set only on `main`, after that
+review, and `main` is what is deployed.
 
 The contract lives at `contracts/src/RAIL0.sol`. The Foundry workspace is rooted at `contracts/`.
 
