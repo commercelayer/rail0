@@ -104,6 +104,15 @@ nonce 0 on this chain, as on Ethereum Sepolia: the address alone is no proof of 
 Tempo is the one entry whose status is not about scheduling: TIP-20 does not
 implement EIP-3009, so _rail0_ cannot run there at all until that changes.
 
+**USDT0 does implement EIP-3009**, so it needs no contract change — only a deployment whose
+allowlist names it. Verified on-chain on Arbitrum (`0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9`)
+and Plasma (`0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb`): the standard
+`ReceiveWithAuthorization` typehash, `receiveWithAuthorization(…, v, r, s)` enforcing
+`to == msg.sender`, 6 decimals, and an EIP-712 domain with **name = the token's `name()`** —
+`USD₮0` on Arbitrum, `USDT0` on Plasma, so check it per chain — and **version `"1"`** (USDC and
+EURC use `"2"`). It has no ERC-2612 `permit`. Legacy USDT (Ethereum `0xdAC1…1ec7`) has neither,
+and _rail0_ cannot use it.
+
 Integrators should pin the _rail0_ address per chain and not assume cross-deployment compatibility.
 Note the **version column**: the EIP-712 domain binds it, so a payment signed against one version
 does not verify against another, and a gateway that builds the domain from one global version can
