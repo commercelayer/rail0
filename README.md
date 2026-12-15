@@ -384,6 +384,27 @@ event DisputeClosed    (bytes32 indexed paymentId, address indexed payer, addres
 - `paymentId` slots are never deleted; reusing an ID always reverts. State grows monotonically (~64 bytes per payment); the contract is immutable, so it assumes its host chain prices state acceptably.
 - The token allowlist is fixed at deployment; new stablecoins require a new deployment.
 
+### Considered for a future version
+
+Ideas evaluated and deliberately left out of the current contract, recorded so the next version
+starts from the analysis rather than from scratch.
+
+- **`multicall` — several operations in one transaction** (#107). A standard
+  `multicall(bytes[] calls)` that `delegatecall`s each entry point in turn: atomic (one failure
+  reverts the batch with the inner custom error), `msg.sender` preserved so the `NotPayee` /
+  `NotPayer` gates hold, no new fund-moving path, ~400 bytes of bytecode. The contract is already
+  compatible: the reentrancy lock releases at the end of each guarded call, so two guarded calls
+  can share a transaction (`test_Reentrancy_TwoGuardedCallsInOneTransaction`); `multicall` itself
+  must not be `nonReentrant`, and no function is `payable`, so `msg.value` reuse cannot arise. Uses
+  beyond settlement batching: capturing several payments at once, authorize + capture of the same
+  payment in one transaction, or any client composing operations atomically.
+  *Why not now:* it saves the 21k base fee per extra operation, which on Arc (gas paid in USDC,
+  20 gwei base fee) is about 0.0004 USDC — cents for a whole settlement run — while the off-chain
+  half is the larger one: one transaction hash would cover several payments, so the reference
+  gateway's sync (one row per transaction hash), its prepare/broadcast path and the SDKs would
+  all need batch support. *Revisit* for a merchant settling at high volume on a chain where gas is
+  expensive, or if another use needs atomic composition.
+
 ## Examples
 
 End-to-end `cast` recipes. Examples use `--private-key` for readability — in production prefer `cast wallet import <name>` once, then `--account <name>` (never put long-lived keys on the command line).
