@@ -26,7 +26,7 @@ _rail0_ is a peer-to-peer protocol: buyer (`payer`) and merchant (`payee`) trans
 - **One signature, no allowance.** Buyers sign an EIP-3009 `ReceiveWithAuthorization` off-chain; merchants submit and pay gas. No `approve`, no standing allowance for either party.
 - **Card-network primitives on-chain.** `authorize → capture → refund`, plus `charge`, `void`, `release`, and a signal-only `dispute`.
 - **Time-based recourse only.** `release` (after `authorizationExpiry`) and the merchant's discretionary `refund` are the only paths that return funds to the buyer; there is no arbitration layer.
-- **Portable.** Runs on any EVM that compiles Solidity 0.8.38 with EIP-3009-capable tokens.
+- **Portable.** Runs on any EVM that compiles Solidity 0.8.39 with EIP-3009-capable tokens.
 
 ## Clients
 
@@ -46,7 +46,7 @@ Each repository's README is the reference for that client; this page documents t
 
 _rail0_ has two hard requirements — any chain and token that meet them can run it:
 
-- **EVM-compatible.** Solidity 0.8.38 must compile and execute on the chain, targeting
+- **EVM-compatible.** Solidity 0.8.39 must compile and execute on the chain, targeting
   the **Cancun** fork — the contract uses `MCOPY` and, for its reentrancy lock, EIP-1153
   transient storage (`TLOAD`/`TSTORE`). Both are pinned in `foundry.toml`
   (`evm_version = "cancun"`), so a chain that predates Cancun is not a supported target.
@@ -103,6 +103,15 @@ nonce 0 on this chain, as on Ethereum Sepolia: the address alone is no proof of 
 
 Tempo is the one entry whose status is not about scheduling: TIP-20 does not
 implement EIP-3009, so _rail0_ cannot run there at all until that changes.
+
+**USDT0 does implement EIP-3009**, so it needs no contract change — only a deployment whose
+allowlist names it. Verified on-chain on Arbitrum (`0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9`)
+and Plasma (`0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb`): the standard
+`ReceiveWithAuthorization` typehash, `receiveWithAuthorization(…, v, r, s)` enforcing
+`to == msg.sender`, 6 decimals, and an EIP-712 domain with **name = the token's `name()`** —
+`USD₮0` on Arbitrum, `USDT0` on Plasma, so check it per chain — and **version `"1"`** (USDC and
+EURC use `"2"`). It has no ERC-2612 `permit`. Legacy USDT (Ethereum `0xdAC1…1ec7`) has neither,
+and _rail0_ cannot use it.
 
 Integrators should pin the _rail0_ address per chain and not assume cross-deployment compatibility.
 Note the **version column**: the EIP-712 domain binds it, so a payment signed against one version
@@ -375,6 +384,27 @@ event DisputeClosed    (bytes32 indexed paymentId, address indexed payer, addres
 - `paymentId` slots are never deleted; reusing an ID always reverts. State grows monotonically (~64 bytes per payment); the contract is immutable, so it assumes its host chain prices state acceptably.
 - The token allowlist is fixed at deployment; new stablecoins require a new deployment.
 
+### Considered for a future version
+
+Ideas evaluated and deliberately left out of the current contract, recorded so the next version
+starts from the analysis rather than from scratch.
+
+- **`multicall` — several operations in one transaction** (#107). A standard
+  `multicall(bytes[] calls)` that `delegatecall`s each entry point in turn: atomic (one failure
+  reverts the batch with the inner custom error), `msg.sender` preserved so the `NotPayee` /
+  `NotPayer` gates hold, no new fund-moving path, ~400 bytes of bytecode. The contract is already
+  compatible: the reentrancy lock releases at the end of each guarded call, so two guarded calls
+  can share a transaction (`test_Reentrancy_TwoGuardedCallsInOneTransaction`); `multicall` itself
+  must not be `nonReentrant`, and no function is `payable`, so `msg.value` reuse cannot arise. Uses
+  beyond settlement batching: capturing several payments at once, authorize + capture of the same
+  payment in one transaction, or any client composing operations atomically.
+  *Why not now:* it saves the 21k base fee per extra operation, which on Arc (gas paid in USDC,
+  20 gwei base fee) is about 0.0004 USDC — cents for a whole settlement run — while the off-chain
+  half is the larger one: one transaction hash would cover several payments, so the reference
+  gateway's sync (one row per transaction hash), its prepare/broadcast path and the SDKs would
+  all need batch support. *Revisit* for a merchant settling at high volume on a chain where gas is
+  expensive, or if another use needs atomic composition.
+
 ## Examples
 
 End-to-end `cast` recipes. Examples use `--private-key` for readability — in production prefer `cast wallet import <name>` once, then `--account <name>` (never put long-lived keys on the command line).
@@ -529,14 +559,14 @@ The same applies to anything else that reads this view — the gateway lists its
 
 ## Development
 
-### Release branches
+### Release branch
 
-Each contract release has a GitHub milestone and a branch of the same name
-(`v2.0.0`), cut from `main`. A change meant for that release opens its pull
-request **against the release branch** and carries the milestone; the branch
-merges into `main` once, with the version bump and the tag, and `main` is what
-is deployed. A pull request against `main` is for what ships independently of a
-contract version: docs, tooling, CI.
+Changes go into `release/milestone`, the branch of the next release (GitHub
+milestone "Next release"): every pull request targets it and carries the
+milestone. One pull request `release/milestone` -> `main` carries the release:
+it needs an approving review and is merged with a merge commit (never deleting
+`release/milestone`). The version tag `vX.Y.Z` is set only on `main`, after that
+review, and `main` is what is deployed.
 
 The contract lives at `contracts/src/RAIL0.sol`. The Foundry workspace is rooted at `contracts/`.
 
@@ -617,7 +647,7 @@ The deployed bytecode is reproducible only from the exact build settings in
 
 | setting | value |
 | --- | --- |
-| `solc` | `0.8.38` (the **1.4.0** deployments: `0.8.31`) |
+| `solc` | `0.8.39` (the **1.4.0** deployments: `0.8.31`) |
 | `evm_version` | `cancun` |
 | `optimizer` / `optimizer_runs` | `true` / `10_000` |
 | `via_ir` | `true` |
@@ -625,7 +655,7 @@ The deployed bytecode is reproducible only from the exact build settings in
 `optimizer_runs` moved from `200` to `10_000` in 1.4.0, so a **1.3.x** deployment verifies at
 `200` and a **1.4.0** one at `10_000`. Likewise the compiler: the **1.4.0** deployments were built
 with `solc 0.8.31` and verify only with it (set `solc` and the pragmas back to `0.8.31`, or check
-out the `v1.4.0` tag); later releases use `0.8.38`. The same source at the wrong runs count compiles to
+out the `v1.4.0` tag); later releases use `0.8.39`. The same source at the wrong runs count compiles to
 different bytecode and the verifier rejects it with no hint as to why.
 
 ```sh
